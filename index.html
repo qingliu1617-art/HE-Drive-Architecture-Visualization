@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="HE-Drive端到端自动驾驶系统架构可视化 - 推理流程、技术架构、训练流程三视图">
+    <meta name="keywords" content="HE-Drive, 自动驾驶, 端到端, Diffusion, VLM, 架构图">
+    <title>HE-Drive 架构可视化 | 端到端自动驾驶系统</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: linear-gradient(135deg, #1e1e1e 0%, #2d2d2d 100%);
+            color: #fff;
+            overflow-x: hidden;
+            line-height: 1.6;
+        }
+
+        .header {
+            padding: 30px 20px;
+            background: linear-gradient(135deg, #2a2a2a 0%, #1e1e1e 100%);
+            border-bottom: 3px solid #5a9fd4;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        .header h1 {
+            font-size: clamp(20px, 4vw, 32px);
+            margin-bottom: 10px;
+            background: linear-gradient(135deg, #4fc3f7 0%, #5a9fd4 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .header .subtitle {
+            font-size: clamp(12px, 2vw, 16px);
+            color: #aaa;
+            margin-bottom: 20px;
+        }
+
+        .tabs {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+        }
+
+        .tab {
+            padding: 12px 25px;
+            background: rgba(58, 58, 58, 0.8);
+            border: 2px solid transparent;
+            border-radius: 8px;
+            color: #fff;
+            cursor: pointer;
+            font-size: clamp(13px, 2vw, 16px);
+            transition: all 0.3s ease;
+            font-weight: 500;
+        }
+
+        .tab:hover {
+            background: rgba(74, 74, 74, 0.9);
+            transform: translateY(-2px);
+            border-color: #5a9fd4;
+        }
+
+        .tab.active {
+            background: linear-gradient(135deg, #5a9fd4 0%, #4fc3f7 100%);
+            border-color: #4fc3f7;
+            box-shadow: 0 4px 15px rgba(90, 159, 212, 0.4);
+        }
+
+        .view-container {
+            display: none;
+            padding: 20px;
+            animation: fadeIn 0.5s;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .view-container.active {
+            display: block;
+        }
+
+        .description {
+            max-width: 1200px;
+            margin: 0 auto 20px;
+            padding: 25px;
+            background: linear-gradient(135deg, rgba(42, 42, 42, 0.95) 0%, rgba(50, 50, 50, 0.95) 100%);
+            border-radius: 12px;
+            border-left: 4px solid #5a9fd4;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+
+        .description h3 {
+            color: #4fc3f7;
+            margin-bottom: 15px;
+            font-size: clamp(18px, 3vw, 22px);
+        }
+
+        .description p {
+            color: #ddd;
+            font-size: clamp(14px, 2vw, 16px);
+            line-height: 1.8;
+        }
+
+        .description strong {
+            color: #4fc3f7;
+        }
+
+        .key-points {
+            margin-top: 15px;
+            padding-left: 20px;
+        }
+
+        .key-points li {
+            margin: 8px 0;
+            color: #ccc;
+        }
+
+        .canvas-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 1400px;
+            height: 70vh;
+            min-height: 500px;
+            margin: 0 auto;
+            overflow: hidden;
+            background: linear-gradient(135deg, #1a1a1a 0%, #252525 100%);
+            border-radius: 12px;
+            cursor: grab;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+            border: 1px solid #333;
+        }
+
+        .canvas-wrapper.dragging {
+            cursor: grabbing;
+        }
+
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .node {
+            cursor: pointer;
+            transition: transform 0.2s, filter 0.2s;
+        }
+
+        .node:hover {
+            transform: scale(1.05);
+            filter: brightness(1.2);
+        }
+
+        .node-rect {
+            stroke: #555;
+            stroke-width: 2.5;
+            rx: 10;
+            filter: drop-shadow(0 4px 8px rgba(0,0,0,0.4));
+        }
+
+        .node-text {
+            font-size: 14px;
+            fill: #000;
+            font-weight: 600;
+        }
+
+        .edge {
+            stroke-width: 3;
+            fill: none;
+            marker-end: url(#arrowhead);
+            opacity: 0.8;
+            transition: opacity 0.3s;
+        }
+
+        .edge:hover {
+            opacity: 1;
+            stroke-width: 4;
+        }
+
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(30, 30, 30, 0.95);
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+            border: 1px solid #444;
+        }
+
+        .controls button {
+            display: block;
+            width: 120px;
+            margin: 8px 0;
+            padding: 10px 15px;
+            background: linear-gradient(135deg, #3a3a3a 0%, #2a2a2a 100%);
+            border: 1px solid #555;
+            border-radius: 6px;
+            color: #fff;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.3s;
+            font-weight: 500;
+        }
+
+        .controls button:hover {
+            background: linear-gradient(135deg, #4a4a4a 0%, #3a3a3a 100%);
+            border-color: #5a9fd4;
+            transform: translateX(-3px);
+        }
+
+        .controls button:active {
+            transform: scale(0.95);
+        }
+
+        .legend {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(30, 30, 30, 0.95);
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+            border: 1px solid #444;
+        }
+
+        .legend-title {
+            font-weight: bold;
+            margin-bottom: 12px;
+            color: #4fc3f7;
+            font-size: 15px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 10px 0;
+            font-size: 13px;
+        }
+
+        .legend-color {
+            width: 24px;
+            height: 24px;
+            border-radius: 5px;
+            margin-right: 12px;
+            border: 1px solid #555;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+
+        .footer {
+            max-width: 1200px;
+            margin: 30px auto;
+            padding: 25px;
+            background: rgba(42, 42, 42, 0.8);
+            border-radius: 12px;
+            text-align: center;
+            border-top: 2px solid #5a9fd4;
+        }
+
+        .footer h3 {
+            color: #4fc3f7;
+            margin-bottom: 15px;
+        }
+
+        .footer-links {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            flex-wrap: wrap;
+            margin-top: 15px;
+        }
+
+        .footer-links a {
+            color: #5a9fd4;
+            text-decoration: none;
+            padding: 8px 16px;
+            border: 1px solid #5a9fd4;
+            border-radius: 6px;
+            transition: all 0.3s;
+        }
+
+        .footer-links a:hover {
+            background: #5a9fd4;
+            color: #fff;
+        }
+
+        .usage-guide {
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 25px;
+            background: rgba(50, 50, 50, 0.8);
+            border-radius: 12px;
+            border: 1px solid #444;
+        }
+
+        .usage-guide h3 {
+            color: #81c784;
+            margin-bottom: 15px;
+        }
+
+        .usage-guide ul {
+            list-style: none;
+            padding-left: 0;
+        }
+
+        .usage-guide li {
+            margin: 10px 0;
+            padding-left: 25px;
+            position: relative;
+        }
+
+        .usage-guide li:before {
+            content: "→";
+            position: absolute;
+            left: 0;
+            color: #81c784;
+            font-weight: bold;
+        }
+
+        .export-section {
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+            background: rgba(42, 42, 42, 0.9);
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .export-btn {
+            display: inline-block;
+            margin: 10px;
+            padding: 12px 30px;
+            background: linear-gradient(135deg, #81c784 0%, #66bb6a 100%);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 600;
+            transition: all 0.3s;
+            box-shadow: 0 4px 15px rgba(129, 199, 132, 0.3);
+        }
+
+        .export-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(129, 199, 132, 0.5);
+        }
+
+        @media (max-width: 768px) {
+            .controls {
+                right: 10px;
+                top: 10px;
+                padding: 10px;
+            }
+
+            .controls button {
+                width: 100px;
+                padding: 8px 12px;
+                font-size: 12px;
+            }
+
+            .legend {
+                bottom: 10px;
+                left: 10px;
+                padding: 15px;
+            }
+
+            .canvas-wrapper {
+                height: 60vh;
+                min-height: 400px;
+            }
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            background: rgba(90, 159, 212, 0.2);
+            border: 1px solid #5a9fd4;
+            border-radius: 20px;
+            font-size: 12px;
+            color: #4fc3f7;
+            margin-left: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🚗 HE-Drive 端到端自动驾驶系统架构</h1>
+        <div class="subtitle">Human-Like End-to-End Driving Architecture Visualization</div>
+        <div class="subtitle">
+            <span class="badge">Vision-Language Model</span>
+            <span class="badge">Diffusion Planning</span>
+            <span class="badge">Sparse Representation</span>
+        </div>
+        <div class="tabs">
+            <button class="tab active" onclick="switchView('inference')">📊 推理流程图</button>
+            <button class="tab" onclick="switchView('architecture')">🏗️ 技术架构图</button>
+            <button class="tab" onclick="switchView('training')">📚 训练流程图</button>
+        </div>
+    </div>
+
+    <!-- 推理流程图 -->
+    <div id="inference-view" class="view-container active">
+        <div class="description">
+            <h3>📊 推理流程图 - 从感知到决策的完整数据流</h3>
+            <p>本图展示了 HE-Drive 系统在<strong>实际运行时</strong>的数据处理流程。一帧6相机环视图像如何经过深度学习网络，最终生成安全、舒适的自车驾驶轨迹。</p>
+            <ul class="key-points">
+                <li><strong>感知阶段：</strong>ResNet50提取多尺度特征，FPN融合不同分辨率信息</li>
+                <li><strong>理解阶段：</strong>SparseDrive多任务头同时完成3D检测、地图分割和运动预测</li>
+                <li><strong>规划阶段：</strong>Diffusion模型生成32条候选轨迹，VLM评分器选择最优路径</li>
+                <li><strong>输出结果：</strong>6个路径点，预测未来3秒的驾驶轨迹</li>
+            </ul>
+        </div>
+        <div class="canvas-wrapper" id="inference-canvas">
+            <svg id="inference-svg"></svg>
+            <div class="controls">
+                <button onclick="resetView('inference')">🔄 重置视图</button>
+                <button onclick="zoomIn('inference')">➕ 放大</button>
+                <button onclick="zoomOut('inference')">➖ 缩小</button>
+                <button onclick="exportSVG('inference')">💾 导出图片</button>
+            </div>
+            <div class="legend">
+                <div class="legend-title">📌 模块类型</div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #4fc3f7;"></div>
+                    <span>输入/输出</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #81c784;"></div>
+                    <span>特征提取</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ffb74d;"></div>
+                    <span>感知任务</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #e57373;"></div>
+                    <span>规划生成</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ba68c8;"></div>
+                    <span>决策评分</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 技术架构图 -->
+    <div id="architecture-view" class="view-container">
+        <div class="description">
+            <h3>🏗️ 技术架构图 - 核心技术组件与系统组成</h3>
+            <p>本图展示了 HE-Drive 的<strong>技术架构设计</strong>，各个创新技术如何相互配合，支撑起端到端自动驾驶系统。</p>
+            <ul class="key-points">
+                <li><strong>Instance Bank：</strong>稀疏表示机制，用900+100个可学习实例代替密集特征图</li>
+                <li><strong>Deformable Aggregation：</strong>可变形特征聚合，从多视图提取3D空间信息</li>
+                <li><strong>Attention Mechanism：</strong>Flash Attention 2.0实现时序和空间关系建模</li>
+                <li><strong>Diffusion + VLM：</strong>扩散模型生成多样化轨迹，VLM评估类人驾驶舒适度</li>
+            </ul>
+        </div>
+        <div class="canvas-wrapper" id="architecture-canvas">
+            <svg id="architecture-svg"></svg>
+            <div class="controls">
+                <button onclick="resetView('architecture')">🔄 重置视图</button>
+                <button onclick="zoomIn('architecture')">➕ 放大</button>
+                <button onclick="zoomOut('architecture')">➖ 缩小</button>
+                <button onclick="exportSVG('architecture')">💾 导出图片</button>
+            </div>
+            <div class="legend">
+                <div class="legend-title">📌 组件类型</div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #81c784;"></div>
+                    <span>主检测器</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #fff176;"></div>
+                    <span>核心技术</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ffb74d;"></div>
+                    <span>任务模块</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #e57373;"></div>
+                    <span>Diffusion</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 训练流程图 -->
+    <div id="training-view" class="view-container">
+        <div class="description">
+            <h3>📚 训练流程图 - 三阶段渐进式训练策略</h3>
+            <p>本图展示了 HE-Drive 的<strong>训练pipeline</strong>，采用分阶段策略逐步构建完整系统。</p>
+            <ul class="key-points">
+                <li><strong>Stage 1（100轮）：</strong>在nuScenes数据集上训练感知模块（3D检测+地图分割），建立基础感知能力</li>
+                <li><strong>Stage 2（10轮）：</strong>加载Stage 1权重，加入运动预测头，学习动态场景理解</li>
+                <li><strong>Diffusion训练（100轮）：</strong>使用Stage 2提取的特征训练扩散模型，学习类人驾驶规划</li>
+                <li><strong>关键设计：</strong>分阶段训练避免多任务冲突，提升收敛速度和最终性能</li>
+            </ul>
+        </div>
+        <div class="canvas-wrapper" id="training-canvas">
+            <svg id="training-svg"></svg>
+            <div class="controls">
+                <button onclick="resetView('training')">🔄 重置视图</button>
+                <button onclick="zoomIn('training')">➕ 放大</button>
+                <button onclick="zoomOut('training')">➖ 缩小</button>
+                <button onclick="exportSVG('training')">💾 导出图片</button>
+            </div>
+            <div class="legend">
+                <div class="legend-title">📌 训练阶段</div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #4fc3f7;"></div>
+                    <span>数据集</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #81c784;"></div>
+                    <span>感知+规划</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #e57373;"></div>
+                    <span>Diffusion</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 使用指南 -->
+    <div class="usage-guide">
+        <h3>💡 使用指南</h3>
+        <ul>
+            <li><strong>切换视图：</strong>点击顶部标签页切换三种架构图</li>
+            <li><strong>拖动画布：</strong>鼠标左键按住拖动，查看不同区域</li>
+            <li><strong>缩放视图：</strong>鼠标滚轮缩放，或使用右上角缩放按钮</li>
+            <li><strong>导出图片：</strong>点击"导出图片"按钮保存当前视图为PNG格式</li>
+            <li><strong>重置视图：</strong>点击"重置视图"恢复初始状态</li>
+        </ul>
+    </div>
+
+    <!-- 项目信息 -->
+    <div class="footer">
+        <h3>📄 项目信息</h3>
+        <p><strong>项目名称：</strong>HE-Drive (Human-Like End-to-End Driving)</p>
+        <p><strong>核心创新：</strong>Vision-Language Model + Diffusion Planning + Sparse Representation</p>
+        <p><strong>发布时间：</strong>2024年10月</p>
+        <div class="footer-links">
+            <a href="https://github.com/jmwang0117/HE-Drive" target="_blank">📦 GitHub仓库</a>
+            <a href="https://arxiv.org/abs/2410.05893" target="_blank">📑 论文链接</a>
+        </div>
+        <p style="margin-top: 20px; color: #888; font-size: 14px;">
+            架构图生成时间：2026-01-28 | 可视化工具：HTML5 + SVG + JavaScript
+        </p>
+    </div>
+
+    <script>
+        // 推理流程数据
+        const inferenceData = {
+            nodes: [
+                {id:"1", text:"6-Camera\nImages\n(B,6,3,900,1600)", x:100, y:250, w:200, h:140, color:"#4fc3f7"},
+                {id:"2", text:"ResNet50\nBackbone\n多尺度特征", x:380, y:250, w:200, h:140, color:"#81c784"},
+                {id:"3", text:"FPN\nNeck\n特征金字塔", x:660, y:250, w:200, h:140, color:"#81c784"},
+                {id:"4", text:"SparseDrive\n主检测器\n多任务学习", x:940, y:250, w:200, h:140, color:"#81c784"},
+                {id:"5", text:"3D检测头\n900实例\nSparse4D", x:700, y:480, w:180, h:120, color:"#ffb74d"},
+                {id:"6", text:"地图分割头\n100实例\nVectorized", x:940, y:480, w:180, h:120, color:"#ffb74d"},
+                {id:"7", text:"运动预测头\n轨迹规划\nQueue", x:1180, y:480, w:180, h:120, color:"#ffb74d"},
+                {id:"8", text:"特征提取\ninstance (901,256)\nmap (100,256)", x:940, y:680, w:220, h:140, color:"#81c784"},
+                {id:"9", text:"Diffusion模型\nDDPM Planner\n生成32条轨迹", x:940, y:900, w:220, h:160, color:"#e57373"},
+                {id:"10", text:"VLM轨迹评分\n7个评分维度\ncollision·comfort", x:940, y:1140, w:220, h:160, color:"#ba68c8"},
+                {id:"11", text:"最终输出\nBest Trajectory\n(6,2) 3秒预测", x:940, y:1380, w:220, h:140, color:"#4fc3f7"}
+            ],
+            edges: [
+                {from:"1", to:"2"}, {from:"2", to:"3"}, {from:"3", to:"4"},
+                {from:"4", to:"5"}, {from:"4", to:"6"}, {from:"4", to:"7"},
+                {from:"5", to:"8"}, {from:"6", to:"8"}, {from:"7", to:"8"},
+                {from:"8", to:"9"}, {from:"9", to:"10"}, {from:"10", to:"11"}
+            ]
+        };
+
+        // 技术架构数据
+        const architectureData = {
+            nodes: [
+                {id:"1", text:"SparseDrive\n主检测器\n端到端感知", x:650, y:350, w:240, h:160, color:"#81c784"},
+                {id:"2", text:"Instance Bank\n稀疏表示\n900+100实例", x:200, y:100, w:220, h:160, color:"#fff176"},
+                {id:"3", text:"Deformable Agg\n可变形聚合\n15关键点采样", x:200, y:340, w:220, h:160, color:"#fff176"},
+                {id:"4", text:"Attention\n时序+空间注意力\nFlash Attn 2.0", x:200, y:580, w:220, h:160, color:"#fff176"},
+                {id:"5", text:"3D检测头\nSparse4D\n6层解码器", x:1020, y:100, w:200, h:150, color:"#ffb74d"},
+                {id:"6", text:"地图分割头\nVectorized Map\n车道线检测", x:1020, y:340, w:200, h:150, color:"#ffb74d"},
+                {id:"7", text:"运动预测头\nInstance Queue\nK-means anchors", x:1020, y:580, w:200, h:150, color:"#ffb74d"},
+                {id:"8", text:"Diffusion模型\nCrossAttention\nUnet1D", x:650, y:820, w:220, h:150, color:"#e57373"},
+                {id:"9", text:"Conditional\nUnet1D\nFiLM调制", x:200, y:820, w:220, h:160, color:"#e57373"},
+                {id:"10", text:"Cross Attention\nEgo-Instance\nEgo-Map", x:200, y:1060, w:220, h:160, color:"#e57373"}
+            ],
+            edges: [
+                {from:"2", to:"1"}, {from:"3", to:"1"}, {from:"4", to:"1"},
+                {from:"1", to:"5"}, {from:"1", to:"6"}, {from:"1", to:"7"},
+                {from:"9", to:"8"}, {from:"10", to:"8"}, {from:"4", to:"7"}, {from:"4", to:"8"}
+            ]
+        };
+
+        // 训练流程数据
+        const trainingData = {
+            nodes: [
+                {id:"1", text:"nuScenes\n数据集\n28,130样本\n1000场景", x:150, y:200, w:220, h:180, color:"#4fc3f7"},
+                {id:"2", text:"Stage 1训练\n感知模块\n100 epochs\nDetection+Map", x:530, y:200, w:240, h:180, color:"#81c784"},
+                {id:"3", text:"感知模块\nResNet+FPN\nSparse4D\nstage1.pth", x:950, y:200, w:220, h:180, color:"#81c784"},
+                {id:"4", text:"Stage 2训练\n规划模块\n10 epochs\n+Motion Plan", x:530, y:480, w:240, h:180, color:"#81c784"},
+                {id:"5", text:"完整模型\n感知+规划\nMotion+Plan\nstage2.pth", x:950, y:480, w:220, h:180, color:"#81c784"},
+                {id:"6", text:"特征提取\ninstance_feat\nmap_feat\nego_trajectory", x:530, y:760, w:240, h:180, color:"#81c784"},
+                {id:"7", text:"Diffusion训练\n轨迹生成\n100 epochs\n10角度增强", x:530, y:1040, w:240, h:180, color:"#e57373"},
+                {id:"8", text:"Diffusion模型\nDDPM Planner\nVLM Scorer\ndiffusion.pth", x:950, y:1040, w:220, h:180, color:"#e57373"}
+            ],
+            edges: [
+                {from:"1", to:"2"}, {from:"2", to:"3"}, {from:"2", to:"4"},
+                {from:"4", to:"5"}, {from:"5", to:"6"}, {from:"6", to:"7"}, {from:"7", to:"8"}
+            ]
+        };
+
+        const views = {
+            inference: { data: inferenceData, scale: 0.5, tx: 300, ty: 50 },
+            architecture: { data: architectureData, scale: 0.6, tx: 400, ty: 50 },
+            training: { data: trainingData, scale: 0.6, tx: 400, ty: 50 }
+        };
+
+        let currentView = 'inference';
+        let isDragging = false;
+        let startX, startY;
+
+        function initView(viewName) {
+            const view = views[viewName];
+            const svg = document.getElementById(`${viewName}-svg`);
+            svg.innerHTML = `
+                <defs>
+                    <marker id="arrowhead-${viewName}" markerWidth="12" markerHeight="12" refX="10" refY="4" orient="auto">
+                        <polygon points="0 0, 12 4, 0 8" fill="#4fc3f7" />
+                    </marker>
+                    <filter id="glow">
+                        <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+                        <feMerge>
+                            <feMergeNode in="coloredBlur"/>
+                            <feMergeNode in="SourceGraphic"/>
+                        </feMerge>
+                    </filter>
+                </defs>
+            `;
+
+            const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            g.id = `${viewName}-group`;
+            svg.appendChild(g);
+
+            // Draw edges with animation
+            view.data.edges.forEach((edge, index) => {
+                const fromNode = view.data.nodes.find(n => n.id === edge.from);
+                const toNode = view.data.nodes.find(n => n.id === edge.to);
+                if (fromNode && toNode) {
+                    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    const fx = fromNode.x + fromNode.w / 2;
+                    const fy = fromNode.y + fromNode.h / 2;
+                    const tx = toNode.x + toNode.w / 2;
+                    const ty = toNode.y + toNode.h / 2;
+
+                    // Create curved path for better aesthetics
+                    const mx = (fx + tx) / 2;
+                    const my = (fy + ty) / 2;
+                    const curve = Math.abs(fx - tx) > 50 ? 30 : 0;
+
+                    line.setAttribute('d', `M ${fx} ${fy} Q ${mx} ${my - curve} ${tx} ${ty}`);
+                    line.setAttribute('class', 'edge');
+                    line.setAttribute('stroke', '#4fc3f7');
+                    line.setAttribute('marker-end', `url(#arrowhead-${viewName})`);
+                    line.style.strokeDasharray = '1000';
+                    line.style.strokeDashoffset = '1000';
+                    line.style.animation = `dash 1s ease-out ${index * 0.1}s forwards`;
+                    g.appendChild(line);
+                }
+            });
+
+            // Draw nodes with hover effects
+            view.data.nodes.forEach((node, index) => {
+                const nodeG = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                nodeG.setAttribute('class', 'node');
+                nodeG.style.opacity = '0';
+                nodeG.style.animation = `fadeInNode 0.5s ease-out ${index * 0.05}s forwards`;
+
+                const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                rect.setAttribute('x', node.x);
+                rect.setAttribute('y', node.y);
+                rect.setAttribute('width', node.w);
+                rect.setAttribute('height', node.h);
+                rect.setAttribute('class', 'node-rect');
+                rect.setAttribute('fill', node.color);
+
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', node.x + node.w / 2);
+                text.setAttribute('y', node.y + node.h / 2 - 25);
+                text.setAttribute('class', 'node-text');
+                text.setAttribute('text-anchor', 'middle');
+
+                const lines = node.text.split('\n');
+                lines.forEach((line, i) => {
+                    const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+                    tspan.setAttribute('x', node.x + node.w / 2);
+                    tspan.setAttribute('dy', i === 0 ? 0 : 22);
+                    tspan.textContent = line;
+                    text.appendChild(tspan);
+                });
+
+                nodeG.appendChild(rect);
+                nodeG.appendChild(text);
+                g.appendChild(nodeG);
+            });
+
+            // Add CSS animations
+            const style = document.createElement('style');
+            style.textContent = `
+                @keyframes dash {
+                    to { stroke-dashoffset: 0; }
+                }
+                @keyframes fadeInNode {
+                    to { opacity: 1; }
+                }
+            `;
+            document.head.appendChild(style);
+
+            updateTransform(viewName);
+            setupInteraction(viewName);
+        }
+
+        function updateTransform(viewName) {
+            const view = views[viewName];
+            const g = document.getElementById(`${viewName}-group`);
+            if (g) {
+                g.setAttribute('transform', `translate(${view.tx}, ${view.ty}) scale(${view.scale})`);
+            }
+        }
+
+        function setupInteraction(viewName) {
+            const container = document.getElementById(`${viewName}-canvas`);
+
+            container.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                startX = e.clientX - views[viewName].tx;
+                startY = e.clientY - views[viewName].ty;
+                container.classList.add('dragging');
+            });
+
+            container.addEventListener('mousemove', (e) => {
+                if (isDragging) {
+                    views[viewName].tx = e.clientX - startX;
+                    views[viewName].ty = e.clientY - startY;
+                    updateTransform(viewName);
+                }
+            });
+
+            container.addEventListener('mouseup', () => {
+                isDragging = false;
+                container.classList.remove('dragging');
+            });
+
+            container.addEventListener('mouseleave', () => {
+                isDragging = false;
+                container.classList.remove('dragging');
+            });
+
+            container.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const delta = e.deltaY > 0 ? 0.9 : 1.1;
+                views[viewName].scale *= delta;
+                views[viewName].scale = Math.max(0.1, Math.min(3, views[viewName].scale));
+                updateTransform(viewName);
+            });
+        }
+
+        function switchView(viewName) {
+            document.querySelectorAll('.view-container').forEach(v => v.classList.remove('active'));
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+
+            document.getElementById(`${viewName}-view`).classList.add('active');
+            event.target.classList.add('active');
+
+            currentView = viewName;
+        }
+
+        function zoomIn(viewName) {
+            views[viewName].scale *= 1.2;
+            views[viewName].scale = Math.min(3, views[viewName].scale);
+            updateTransform(viewName);
+        }
+
+        function zoomOut(viewName) {
+            views[viewName].scale *= 0.8;
+            views[viewName].scale = Math.max(0.1, views[viewName].scale);
+            updateTransform(viewName);
+        }
+
+        function resetView(viewName) {
+            if (viewName === 'inference') {
+                views[viewName].scale = 0.5;
+                views[viewName].tx = 300;
+                views[viewName].ty = 50;
+            } else if (viewName === 'architecture') {
+                views[viewName].scale = 0.6;
+                views[viewName].tx = 400;
+                views[viewName].ty = 50;
+            } else {
+                views[viewName].scale = 0.6;
+                views[viewName].tx = 400;
+                views[viewName].ty = 50;
+            }
+            updateTransform(viewName);
+        }
+
+        function exportSVG(viewName) {
+            const svg = document.getElementById(`${viewName}-svg`);
+            const svgData = new XMLSerializer().serializeToString(svg);
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            const img = new Image();
+
+            canvas.width = 2400;
+            canvas.height = 1800;
+
+            img.onload = function() {
+                ctx.fillStyle = '#1e1e1e';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                const link = document.createElement('a');
+                link.download = `HE-Drive-${viewName}-${Date.now()}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+            };
+
+            img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgData)));
+        }
+
+        // Initialize all views on page load
+        window.addEventListener('load', () => {
+            initView('inference');
+            initView('architecture');
+            initView('training');
+        });
+    </script>
+</body>
+</html>
